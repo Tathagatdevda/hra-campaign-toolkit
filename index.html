@@ -289,6 +289,12 @@ table.data .r { text-align:right; font-family:var(--font-mono); }
 .mapbox .map-foot { display:flex; gap:var(--space-md); justify-content:space-between; padding:var(--space-sm) var(--space-lg); color:var(--color-text-secondary); font:400 12px/16px var(--font-ui); }
 .mapbox .map-msg { height:100%; display:grid; place-items:center; color:var(--color-text-tertiary); font:400 14px/20px var(--font-ui); }
 .leaflet-container { font:inherit; }
+/* Pin lookup progress */
+.geo-prog { display:flex; flex-direction:column; gap:var(--space-xs); width:100%; color:var(--color-text-secondary); }
+.geo-prog b { color:var(--color-text-primary); font:500 14px/20px var(--font-ui); }
+.geo-bar { height:6px; border-radius:3px; background:var(--color-bg-muted); overflow:hidden; }
+.geo-bar > i { display:block; height:100%; background:var(--color-bg-brand); transition:width .3s ease; }
+.note-danger { background:var(--color-bg-danger-subtle); color:var(--color-text-primary); }
 /* Loading shimmer */
 .shimmer { width:220px; height:6px; border-radius:3px; background:var(--color-bg-muted); overflow:hidden; position:relative; }
 .shimmer::after { content:''; position:absolute; inset:0; width:40%; border-radius:3px; background:var(--color-bg-brand); animation:shimmer 1.2s linear infinite; }
@@ -364,7 +370,7 @@ table.data .r { text-align:right; font-family:var(--font-mono); }
       <div class="progress" id="progress" aria-hidden="true"></div>
       <div id="steps"></div>
       <div class="grow"></div>
-      <div class="privacy t-body-sm muted"><b style="color:var(--color-text-primary)">Your data stays on this computer</b>The Excel is read in your browser. Nothing is uploaded.</div>
+      <div class="privacy t-body-sm muted"><b style="color:var(--color-text-primary)">Your data stays on this computer</b>The Excel is read in your browser. Only store addresses are sent to the US Census to find map pins.</div>
     </nav>
     <main class="main">
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -415,7 +421,7 @@ const TEMPLATE_URL = 'assets/HRA_Campaign_Toolkit_Template.xlsx';
 const titleCase = s => s.toLowerCase().replace(/\b([a-z])/g, m => m.toUpperCase()).replace(/\bMc([a-z])/g,(m,c)=>'Mc'+c.toUpperCase());
 
 const S = {
-  step: 1, maxStep: 1, task: '', hasEmail: false, hasCoords: false, pinsOpen: false, fx: null, done: null,
+  step: 1, maxStep: 1, task: '', hasEmail: false, hasCoords: false, pinsOpen: false, geo: { running: false, total: 0, done: 0, found: 0, failed: 0 }, fx: null, done: null,
   fileName: '', stores: [], vendors: [], issues: [],
   vendorSel: [], multi: false, match: 'any', statuses: new Set(['Yes','Open Ticket','Pending']), vendorQuery: '', statusOpen: false,
   states: new Set(), narrow: 'all', counties: new Set(), countyQuery: '',
@@ -482,7 +488,7 @@ function parseWorkbook(buf, name) {
       city: cityName(r[C.city]), state: String(r[C.state]).trim().toUpperCase(), zip,
       county, v, email: EMAIL_RE.test(email) ? email : '',
       first: C.first ? String(r[C.first]).trim() : '', last: C.last ? String(r[C.last]).trim() : '',
-      lat: pin ? pin[0] : null, lng: pin ? pin[1] : null
+      lat: pin ? pin[0] : null, lng: pin ? pin[1] : null, pinSrc: pin ? 'file' : ''
     };
   }).filter(s => s.state);
   const anyPin = hasCoords && stores.some(hasPin);   // empty Latitude/Longitude columns (e.g. the blank template) don't count
@@ -605,7 +611,7 @@ function viewUpload(v) {
   const notes = [];
   if (st === 'ok') {
     if (S.issues.noCounty) notes.push(`<div class="note note-warning">${icon('alert')}<div class="tx">${plural(S.issues.noCounty, 'store has', 'stores have')} no county. They'll still be included by ZIP code.</div></div>`);
-    if (S.hasCoords) { const have = S.stores.length - S.issues.noPin; notes.push(`<div class="note note-info">${icon('pin')}<div class="tx"><b>${fmt(have)} of ${plural(S.stores.length, 'store')} have map pins.</b> Radius files will use exact pins.${S.issues.noPin ? ` ${plural(S.issues.noPin, 'store has', 'stores have')} no pin yet; they're listed on the script's "Not geocoded" sheet.` : ''}</div></div>`); }
+    if (S.hasCoords) { const have = S.stores.length - S.issues.noPin; notes.push(`<div class="note note-info">${icon('pin')}<div class="tx"><b>${fmt(have)} of ${plural(S.stores.length, 'store')} have map pins.</b> Radius files will use exact pins.${S.issues.noPin ? ` ${plural(S.issues.noPin, 'store has', 'stores have')} no pin yet; the tool will look them up on the Review step.` : ''}</div></div>`); }
     if (S.issues.noZip) notes.push(`<div class="note note-warning">${icon('alert')}<div class="tx">${plural(S.issues.noZip, 'store has', 'stores have')} no valid ZIP code and will be left out of ZIP exports.</div></div>`);
   }
   const tpl = st === 'ok' ? '' : `<div class="tpl${fx.error ? ' pulse' : ''}">${icon('sheet')}<div class="tx">No CRM report? Download the HRA template. All 46 vendors are already columns with Yes / No dropdowns, so you only add your stores.</div><a class="btn btn-secondary" href="${TEMPLATE_URL}" download data-act="template">${icon('download')}Download template (.xlsx)</a></div>`;
@@ -736,15 +742,72 @@ function viewReview(v) {
         ${top.map(([k, n]) => { const [c, st] = k.split('|'); const all = d.areaByCounty.get(k) || n; return `<tr><td>${esc(c)}${S.states.size > 1 ? `, ${st}` : ''}</td><td class="r">${fmt(n)}</td><td class="r faint">${fmt(all)}</td><td class="r">${Math.round(n / all * 100)}%</td></tr>`; }).join('')}
       </tbody></table></div></div></div>`;
   bar(`${backBtn()}<span class="summary">Everything look right?</span>${btn('accent', 'Continue to export', d.zips.length ? 'data-act="next"' : 'disabled', 'download')}`);
-  if (S.hasCoords) drawMap(d.target.filter(hasPin));
+  if (d.target.length && !S.geo.running) { if (!S.geo.failed && needsLookup(d.target).length) { startGeocode(d.target); render(); return; } drawMap(d.target.filter(hasPin)); }
 }
+/* ============ Map pins: found in the browser with the US Census geocoder ============
+   Only the street address is sent. Each address is looked up once; results (and "no match")
+   are remembered in this browser, so later campaigns reuse them. */
+const PIN_KEY = 'hra-campaign-pins-v1';
+const CENSUS = 'https://geocoding.geo.census.gov/geocoder/locations/';
+const GEO_PARALLEL = 6;
+const addrKey = s => [s.street, s.city, s.state, s.zip].map(x => String(x || '').trim().replace(/\s+/g, ' ').toUpperCase()).join('|');
+const canGeocode = s => !!(s.street && (s.zip || (s.city && s.state)));
+let PINS = {}; try { PINS = JSON.parse(localStorage.getItem(PIN_KEY) || '{}') || {}; } catch { PINS = {}; }
+const savePins = () => { try { localStorage.setItem(PIN_KEY, JSON.stringify(PINS)); } catch { /* storage full or blocked: pins still work for this session */ } };
+let BY_ADDR = new Map(), geoToken = null, jsonpN = 0;
+function indexAddresses() { BY_ADDR = new Map(); for (const s of S.stores) { const k = addrKey(s); if (!BY_ADDR.has(k)) BY_ADDR.set(k, []); BY_ADDR.get(k).push(s); } }
+function setPin(k, r) { for (const s of BY_ADDR.get(k) || []) if (s.pinSrc !== 'file') { if (r) { s.lat = r[0]; s.lng = r[1]; s.pinSrc = 'census'; } else { s.lat = s.lng = null; s.pinSrc = 'nomatch'; } } }
+function applyCachedPins() { for (const k of BY_ADDR.keys()) if (k in PINS) setPin(k, PINS[k]); }
+function jsonp(url) {
+  return new Promise(res => {
+    const cb = `__hraGeo${++jsonpN}`, sc = document.createElement('script');
+    const done = v => { clearTimeout(t); delete window[cb]; sc.remove(); res(v); };
+    const t = setTimeout(() => done(null), 20000);
+    window[cb] = d => done(d || {}); sc.onerror = () => done(null);
+    sc.src = `${url}&benchmark=Public_AR_Current&format=jsonp&callback=${cb}`; document.head.appendChild(sc);
+  });
+}
+async function geocodeOne(s) {
+  const e = encodeURIComponent;
+  let d = await jsonp(`${CENSUS}address?street=${e(s.street)}&city=${e(s.city)}&state=${e(s.state)}&zip=${e(s.zip)}`);
+  if (d === null) d = await jsonp(`${CENSUS}address?street=${e(s.street)}&city=${e(s.city)}&state=${e(s.state)}&zip=${e(s.zip)}`);   // one retry
+  if (d === null) return null;                     // couldn't reach the Census: don't remember
+  let m = d.result && d.result.addressMatches && d.result.addressMatches[0];
+  if (!m && s.zip) { const d2 = await jsonp(`${CENSUS}onelineaddress?address=${e(`${s.street}, ${s.zip}`)}`); m = d2 && d2.result && d2.result.addressMatches && d2.result.addressMatches[0]; }
+  return m ? [Math.round(m.coordinates.y * 1e6) / 1e6, Math.round(m.coordinates.x * 1e6) / 1e6] : 0;
+}
+function needsLookup(stores) { const ks = new Set(); for (const s of stores) if (!hasPin(s) && s.pinSrc !== 'nomatch' && canGeocode(s)) ks.add(addrKey(s)); return [...ks]; }
+async function startGeocode(stores) {
+  const keys = needsLookup(stores); if (!keys.length || S.geo.running) return;
+  const token = geoToken = {};
+  S.geo = { running: true, total: keys.length, done: 0, found: 0, failed: 0, t0: performance.now() };
+  updateGeoUI();
+  let i = 0;
+  await Promise.all(Array.from({ length: GEO_PARALLEL }, async () => {
+    while (i < keys.length && geoToken === token) {
+      const k = keys[i++]; const r = await geocodeOne((BY_ADDR.get(k) || [])[0]);
+      if (geoToken !== token) return;
+      if (r === null) S.geo.failed++; else { PINS[k] = r; setPin(k, r); if (r) S.geo.found++; }
+      S.geo.done++; if (S.geo.done % 50 === 0) savePins(); updateGeoUI();
+    }
+  }));
+  if (geoToken !== token) return;
+  savePins(); S.geo.running = false;
+  if (S.task === 'ads' && (S.step === 5 || S.step === 6)) render();
+}
+function geoEta() { const g = S.geo, el = (performance.now() - g.t0) / 1000; if (g.done < 12 || el < 2) return 'estimating time…'; const sec = Math.round((g.total - g.done) / (g.done / el)); return sec < 60 ? `about ${sec} s left` : `about ${Math.ceil(sec / 60)} min left`; }
+function geoProgressHtml() { const g = S.geo; const pct = g.total ? Math.round(g.done / g.total * 100) : 0; return `<div class="geo-prog" id="geoProg" role="status"><div class="row" style="justify-content:space-between"><b>Finding map pins… ${fmt(g.done)} of ${fmt(g.total)}</b><span class="muted" id="geoEta">${geoEta()}</span></div><div class="geo-bar"><i style="width:${pct}%"></i></div><div class="t-body-sm faint">Looking up store addresses with the US Census. Each address is looked up once and remembered in this browser.</div></div>`; }
+function updateGeoUI() { const el = $('geoProg'); if (el) el.outerHTML = geoProgressHtml(); const rt = document.querySelector('[data-format="radius"] .cap'); if (rt && S.geo.running) rt.textContent = `Finding map pins… ${fmt(S.geo.done)} of ${fmt(S.geo.total)}`; }
 function pinsSection(d) {
-  if (!S.hasCoords) return '';
+  if (!d.target.length) return '';
   const pinned = d.target.filter(hasPin), missing = d.target.filter(s => !hasPin(s));
+  if (S.geo.running) return `<div class="mapbox"><div class="map" id="map" role="img" aria-label="Map of store pins"><div class="map-msg">Map appears when the pins are found</div></div><div class="map-foot">${geoProgressHtml()}</div></div>`;
+  const noAddr = missing.filter(s => !canGeocode(s)).length;
   return `<div class="mapbox"><div class="map" id="map" role="img" aria-label="Map of ${pinned.length} target store pins"><div class="map-msg">Loading map…</div></div><div class="map-foot"><span>${plural(pinned.length, 'store pin')} · each gets a ${S.radius}-mile radius in the radius file</span><span>Drag to pan · use + / − to zoom</span></div></div>
-    ${missing.length ? `<div class="note note-warning">${icon('alert')}<div class="tx"><b>${plural(missing.length, 'target store has', 'target stores have')} no pin.</b> They're still in the ZIP and city lists, but will be left out of the radius file.</div></div>
-    <div class="disclosure" data-open="${S.pinsOpen}"><button data-act="togglePins" aria-expanded="${S.pinsOpen}">${icon('chevR', 'chev')}<span class="tx"><span class="t-label-md" style="display:block">See stores without pins</span><span class="t-body-sm muted">Fix the address in the CRM or add Latitude/Longitude, then run the script again</span></span><span class="act">${S.pinsOpen ? 'Hide' : 'Show'}</span></button>
-      <div class="content"><div class="list-scroll"><table class="data"><thead><tr><th>Store</th><th>Address</th><th>Member ID</th></tr></thead><tbody>${missing.map(s => `<tr><td>${esc(s.store)}</td><td>${esc([s.street, s.city, s.state, s.zip].filter(Boolean).join(', '))}</td><td class="t-data">${esc(s.id)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}`;
+    ${missing.length ? `<div class="note note-warning">${icon('alert')}<div class="tx"><b>${plural(missing.length, 'target store has', 'target stores have')} no pin.</b> They're still in the ZIP and city lists, but are left out of the radius file.</div></div>
+    ${S.geo.failed ? `<div class="note note-danger">${icon('alert')}<div class="tx">Couldn't reach the US Census for ${plural(S.geo.failed, 'address', 'addresses')}. Check your connection and try again.</div><button class="link" data-act="retryPins">Try again</button></div>` : ''}
+    <div class="disclosure" data-open="${S.pinsOpen}"><button data-act="togglePins" aria-expanded="${S.pinsOpen}">${icon('chevR', 'chev')}<span class="tx"><span class="t-label-md" style="display:block">See stores without pins</span><span class="t-body-sm muted">${noAddr ? `${plural(noAddr, 'has', 'have')} no usable address; the rest weren't found by the US Census. Fix the address in the CRM to include them next time` : 'The US Census couldn\'t match these addresses. Fix the address in the CRM to include them next time'}</span></span><span class="act">${S.pinsOpen ? 'Hide' : 'Show'}</span></button>
+      <div class="content"><div class="list-scroll"><table class="data"><thead><tr><th>Store</th><th>Address</th><th>Why</th></tr></thead><tbody>${missing.map(s => `<tr><td>${esc(s.store)}</td><td>${esc([s.street, s.city, s.state, s.zip].filter(Boolean).join(', '))}</td><td class="faint">${canGeocode(s) ? (s.pinSrc === 'nomatch' ? 'No match' : 'Not looked up') : 'No address'}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}`;
 }
 /* Leaflet is loaded only when a map is needed. Pins are drawn in the browser; only map tiles come from OpenStreetMap. */
 let leafletP = null, mapInst = null;
@@ -801,7 +864,7 @@ function viewExport(v) {
   const caps = {
     zip: `${plural(d.zips.length, 'ZIP')}, one per line${d.skipped.length ? `, plus the ${plural(d.skipped.length, 'skipped ZIP')} as excluded locations` : ''}`,
     geo: `${plural(d.cities.size, 'city', 'cities')} and ${plural(d.counties.size, 'county', 'counties')}, named the way Google Ads expects`,
-    radius: S.hasCoords ? `${plural(pinned, 'exact store pin')} with a ${S.radius}-mile radius, in Google Ads Editor's (${S.radius}mi:lat:lng) format${noPin ? `. ${plural(noPin, 'store')} without pins left out` : ''}` : 'Needs Latitude and Longitude columns. Run scripts/geocode_stores.py on the Excel, then upload the copy it makes',
+    radius: S.geo.running ? `Finding map pins… ${fmt(S.geo.done)} of ${fmt(S.geo.total)}` : pinned ? `${plural(pinned, 'exact store pin')} with a ${S.radius}-mile radius, in Google Ads Editor's (${S.radius}mi:lat:lng) format${noPin ? `. ${plural(noPin, 'store')} without pins left out` : ''}` : 'No store pins found for this area. Go back to Review to look them up',
     report: 'Counts by county and ZIP plus the store list, for budgeting'
   };
   const how = {
@@ -811,7 +874,7 @@ function viewExport(v) {
     report: 'Open in Excel to plan budgets per county or ZIP. It isn\'t uploaded to Google Ads.'
   };
   v.innerHTML = question('How do you want to add this to Google Ads?', 'Pick a format and download it. You can come back and export another one any time.') + `
-    <div class="stack" role="radiogroup" aria-label="Export format">${Object.entries(FORMATS).map(([k, f]) => tile({ type: 'radio', checked: S.format === k, title: f.title, cap: caps[k], tag: k === 'zip' ? 'Recommended' : k === 'radius' && S.hasCoords ? 'Exact pins' : '', disabled: k === 'radius' && (!S.hasCoords || !pinned), attrs: `data-format="${k}"`, key: `format:${k}` })).join('')}</div>
+    <div class="stack" role="radiogroup" aria-label="Export format">${Object.entries(FORMATS).map(([k, f]) => tile({ type: 'radio', checked: S.format === k, title: f.title, cap: caps[k], tag: k === 'zip' ? 'Recommended' : k === 'radius' && pinned && !S.geo.running ? 'Exact pins' : '', disabled: k === 'radius' && (S.geo.running || !pinned), attrs: `data-format="${k}"`, key: `format:${k}` })).join('')}</div>
     ${S.format === 'radius' ? `<div class="panel stack"><div class="row" style="flex-wrap:wrap"><label class="inline-field"><span class="t-label-md">Radius</span><input id="radius" type="number" min="1" max="50" value="${S.radius}"><span class="muted">miles</span></label><label class="inline-field" style="flex:1;min-width:260px"><span class="t-label-md">Campaign</span><input id="campaign" class="wide-input" value="${esc(S.campaign)}"></label></div><div class="t-body-sm faint">The campaign name must match the campaign in Google Ads Editor exactly.</div></div>` : ''}
     <div class="row">${btn('accent btn-block', FORMATS[S.format].btn, 'data-act="download"', 'download')}${S.format === 'zip' || S.format === 'geo' ? btn('secondary', 'Copy to clipboard', 'data-act="copy"', 'copy') : ''}</div>
     <div class="note note-info">${icon('info')}<div class="tx">${how[S.format]}</div></div>`;
@@ -859,7 +922,7 @@ function doDownload() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['County', 'State', 'Carrying stores', 'All stores', 'Share'], ...[...d.counties.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [c, s] = k.split('|'); const all = d.areaByCounty.get(k) || n; return [c, s, n, all, Math.round(n / all * 100) / 100]; })]), 'By county');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ZIP', 'Carrying stores'], ...d.zips.map(z => [z, d.targetZips.get(z) || 0])]), 'By ZIP');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ZIP', 'City', 'County', 'State', 'Stores (none carry)'], ...d.skipped.map(z => [z.zip, z.city, z.county, z.state, z.n])]), 'Skipped ZIPs');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['HRA Member ID', 'Store', 'Street', 'City', 'County', 'State', 'ZIP', ...(S.hasCoords ? ['Latitude', 'Longitude'] : []), ...S.vendorSel], ...d.target.map(s => [s.id, s.store, s.street, s.city, s.county, s.state, s.zip, ...(S.hasCoords ? [s.lat ?? '', s.lng ?? ''] : []), ...S.vendorSel.map(v => s.v[v])])]), 'Stores');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['HRA Member ID', 'Store', 'Street', 'City', 'County', 'State', 'ZIP', ...(d.target.some(hasPin) ? ['Latitude', 'Longitude'] : []), ...S.vendorSel], ...d.target.map(s => [s.id, s.store, s.street, s.city, s.county, s.state, s.zip, ...(d.target.some(hasPin) ? [s.lat ?? '', s.lng ?? ''] : []), ...S.vendorSel.map(v => s.v[v])])]), 'Stores');
     XLSX.writeFile(wb, `${b}_planning_report.xlsx`);
     toast('Planning report downloaded', '5 sheets: summary, counties, ZIPs, skipped ZIPs and stores.');
   }
@@ -915,9 +978,11 @@ async function loadFile(file) {
   } catch (e) { S.loadState = 'err'; S.loadError = e.message || 'The file could not be read.'; S.stores = []; S.fx = { error: true }; render(); }
 }
 function loadBuffer(buf, name) {
+  geoToken = null;   // stop any lookups for the previous file
   try {
     const r = parseWorkbook(buf, name);
-    Object.assign(S, { stores: r.stores, vendors: r.vendors, issues: r.issues, fileName: r.fileName, hasEmail: r.hasEmail, hasCoords: r.hasCoords, pinsOpen: false, format: 'zip', loadState: 'ok', loadError: '', task: '', vendorSel: [], multi: false, states: new Set(), counties: new Set(), restored: new Set(), narrow: 'all', maxStep: 1, done: null, fx: { loaded: true } });
+    Object.assign(S, { stores: r.stores, vendors: r.vendors, issues: r.issues, fileName: r.fileName, hasEmail: r.hasEmail, hasCoords: r.hasCoords, pinsOpen: false, format: 'zip', geo: { running: false, total: 0, done: 0, found: 0, failed: 0 }, loadState: 'ok', loadError: '', task: '', vendorSel: [], multi: false, states: new Set(), counties: new Set(), restored: new Set(), narrow: 'all', maxStep: 1, done: null, fx: { loaded: true } });
+    indexAddresses(); applyCachedPins();
   } catch (e) { S.loadState = 'err'; S.loadError = e.message || 'The file could not be read.'; S.stores = []; S.fx = { error: true }; }
   render();
 }
@@ -946,7 +1011,8 @@ document.addEventListener('click', e => {
   if (ds.state) { toggleSet(S.states, ds.state); for (const k of [...S.counties]) if (!S.states.has(k.split('|')[0])) S.counties.delete(k); S.restored = new Set(); S.campaign = ''; S.done = null; S.maxStep = 4; S.fx = { pick: `state:${ds.state}` }; return render(); }
   if (ds.narrow) { S.narrow = ds.narrow; S.maxStep = 4; S.fx = { pick: `narrow:${ds.narrow}` }; return render(); }
   if (ds.county) { toggleSet(S.counties, ds.county); S.maxStep = 4; S.fx = { pick: `county:${ds.county}` }; return render(); }
-  if (ds.format) { S.format = ds.format; S.fx = { pick: `format:${ds.format}` }; return render(); }
+  if (ds.format) {
+    if (ds.format === 'radius' && S.geo.running) return; S.format = ds.format; S.fx = { pick: `format:${ds.format}` }; return render(); }
   if (ds.restore) { S.restored.add(ds.restore); return render(); }
   if (ds.unrestore) { S.restored.delete(ds.unrestore); return render(); }
   switch (ds.act) {
@@ -966,6 +1032,7 @@ document.addEventListener('click', e => {
     case 'toggleBreakdown': S.breakdownOpen = !S.breakdownOpen; return render();
     case 'download': return doDownload();
     case 'togglePins': S.pinsOpen = !S.pinsOpen; return render();
+    case 'retryPins': S.geo.failed = 0; return render();
     case 'downloadEmail': return doDownloadEmail();
     case 'copy': return doCopy();
     case 'restart': Object.assign(S, { task: '', vendorSel: [], multi: false, match: 'any', states: new Set(), narrow: 'all', counties: new Set(), restored: new Set(), format: 'zip', campaign: '', done: null, maxStep: 2 }); return go(2);

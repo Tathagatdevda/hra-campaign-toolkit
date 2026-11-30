@@ -20,22 +20,19 @@ Live: https://tathagatdevda.github.io/hra-campaign-toolkit/
 
 ## Store coordinates (exact pins)
 
-The radius export and the map on the ads Review screen use each store's **Latitude** and **Longitude**. The CRM export doesn't have them, so add them once with the script:
+The radius export and the map on the ads Review screen use each store's latitude and longitude. The CRM export doesn't have them, so **the toolkit finds them itself**:
 
-```bash
-pip install openpyxl requests
-python scripts/geocode_stores.py "Store_Classification_Report.xlsx"
-```
+- On the ads **Review** step it looks up the campaign's target stores with the free U.S. Census geocoder, straight from the browser, with a progress bar (about 10 addresses a second, so roughly 4 minutes for 2,500 stores).
+- Each address is looked up once. Pins (and "no match" results) are remembered in this browser, so later campaigns reuse them and only new or changed addresses are looked up.
+- Stores the Census can't match are listed on Review and left out of the radius file. They stay in the ZIP and city lists.
+- If the Excel already has `Latitude` / `Longitude` columns, those pins are used as they are.
+- Radius files use Google Ads Editor's format: `Campaign, Location` with `(5mi:33.749000:-84.388000)`. The planning report's Stores sheet includes Latitude and Longitude.
 
-It looks up each unique store address with the free U.S. Census batch geocoder and saves a **copy** named `… - with coordinates.xlsx` with `Latitude`, `Longitude` and `Geocode Source` columns, plus a **Not geocoded** sheet listing stores it couldn't place. The original file is never overwritten. Fix those addresses (or type the pins in), run the script again on the copy, and it only looks up what's still missing. Upload the copy to the toolkit.
-
-- Radius files use Google Ads Editor's format: `Campaign, Location` with `(5mi:33.749000:-84.388000)`. Stores without a pin are left out and listed on Review.
-- The planning report's Stores sheet includes Latitude and Longitude.
-- Only street addresses go to the Census geocoder; Census results are public domain.
+Optional, for bulk or offline use: `scripts/geocode_stores.py` does the same lookup with the Census **batch** service and saves a copy of the Excel with the columns filled in (`pip install openpyxl requests`, then `python scripts/geocode_stores.py "Store_Classification_Report.xlsx"`).
 
 ## Privacy
 
-The Excel file is read in your browser only. Nothing is uploaded to a server, and no store or member data is stored in this repository. The template contains column headers only. When the file has coordinates, the Review map loads background tiles from OpenStreetMap; the store pins themselves are drawn in your browser.
+The Excel file is read in your browser only and no store or member data is stored in this repository. To find map pins, only store street addresses (no names, emails or vendor data) are sent to the U.S. Census geocoder; found pins are kept in this browser's local storage. The template contains column headers only. When pins are shown, the Review map loads background tiles from OpenStreetMap; the store pins themselves are drawn in your browser.
 
 ## Motion
 
