@@ -283,6 +283,12 @@ table.data .r { text-align:right; font-family:var(--font-mono); }
 .tpl > svg { width:20px; height:20px; color:var(--color-text-accent); flex:none; }
 .tpl .tx { flex:1; }
 .tpl a.btn { text-decoration:none; }
+/* Map preview (ads Review) */
+.mapbox { border-radius:var(--radius-lg); overflow:hidden; border:1px solid var(--color-border-default); background:var(--color-bg-surface); }
+.mapbox .map { height:300px; background:var(--color-bg-subtle); }
+.mapbox .map-foot { display:flex; gap:var(--space-md); justify-content:space-between; padding:var(--space-sm) var(--space-lg); color:var(--color-text-secondary); font:400 12px/16px var(--font-ui); }
+.mapbox .map-msg { height:100%; display:grid; place-items:center; color:var(--color-text-tertiary); font:400 14px/20px var(--font-ui); }
+.leaflet-container { font:inherit; }
 /* Loading shimmer */
 .shimmer { width:220px; height:6px; border-radius:3px; background:var(--color-bg-muted); overflow:hidden; position:relative; }
 .shimmer::after { content:''; position:absolute; inset:0; width:40%; border-radius:3px; background:var(--color-bg-brand); animation:shimmer 1.2s linear infinite; }
@@ -380,7 +386,7 @@ const IC = {
   cc:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>', xc:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>', chevR:'<path d="m9 18 6-6-6-6"/>', chevL:'<path d="m15 18-6-6 6-6"/>',
   ban:'<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>', file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/>',
   loader:'<path d="M21 12a9 9 0 1 1-6.22-8.56"/>', reset:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>', copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>', plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',
-  mail:'<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>', target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>', sheet:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M12 13v8"/>'
+  pin:'<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>', mail:'<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>', target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>', sheet:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M12 13v8"/>'
 };
 const icon = (n, cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -401,12 +407,15 @@ const REQUIRED = ['Store','State','Zip Code'];
 // Clean display names for vendor headers that are misspelled or doubled in the CRM export
 const VENDOR_NAMES = { 'redbull':'Red Bull', 'keuirg dr. pepper':'Keurig Dr Pepper', 'state fair mini donuts mini donuts':'State Fair Mini Donuts' };
 const vendorName = h => { const t = String(h).trim().replace(/\s+/g, ' '); return VENDOR_NAMES[t.toLowerCase()] || t; };
+/* Latitude/Longitude from the geocoding script (scripts/geocode_stores.py) */
+const toPin = (a, b) => { const lat = parseFloat(a), lng = parseFloat(b); return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0) ? [lat, lng] : null; };
+const hasPin = s => s.lat !== null && s.lng !== null;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const TEMPLATE_URL = 'assets/HRA_Campaign_Toolkit_Template.xlsx';
 const titleCase = s => s.toLowerCase().replace(/\b([a-z])/g, m => m.toUpperCase()).replace(/\bMc([a-z])/g,(m,c)=>'Mc'+c.toUpperCase());
 
 const S = {
-  step: 1, maxStep: 1, task: '', hasEmail: false, fx: null, done: null,
+  step: 1, maxStep: 1, task: '', hasEmail: false, hasCoords: false, pinsOpen: false, fx: null, done: null,
   fileName: '', stores: [], vendors: [], issues: [],
   vendorSel: [], multi: false, match: 'any', statuses: new Set(['Yes','Open Ticket','Pending']), vendorQuery: '', statusOpen: false,
   states: new Set(), narrow: 'all', counties: new Set(), countyQuery: '',
@@ -431,7 +440,7 @@ function parseWorkbook(buf, name) {
     throw new Error(`We couldn't find a sheet with the columns ${REQUIRED.join(', ')}. Upload the Store Classification Report export.`);
   }
   const col = n => headers.find(k => k.trim().toLowerCase() === n.toLowerCase());
-  const C = { id: col('HRA Member ID'), store: col('Store'), street: col('Street'), city: col('City'), state: col('State'), zip: col('Zip Code'), county: col('County'), email: col('Email'), first: col('First Name'), last: col('Last Name') };
+  const C = { id: col('HRA Member ID'), store: col('Store'), street: col('Street'), city: col('City'), state: col('State'), zip: col('Zip Code'), county: col('County'), email: col('Email'), first: col('First Name'), last: col('Last Name'), lat: col('Latitude'), lng: col('Longitude'), geosrc: col('Geocode Source') };
   // Vendor columns = every value is a vendor status (or blank)
   const allowed = new Set(['', ...STATUS]);
   const vendorCols = headers.filter(h => !Object.values(C).includes(h)).filter(h => {
@@ -440,7 +449,8 @@ function parseWorkbook(buf, name) {
     return seen > 0;
   });
   if (!vendorCols.length) throw new Error('No vendor columns found. Vendor columns should contain Yes / No / Pending / Open Ticket / Not Applicable.');
-  const issues = { noCounty: 0, noZip: 0, noEmail: 0 };
+  const issues = { noCounty: 0, noZip: 0, noEmail: 0, noPin: 0 };
+  const hasCoords = !!(C.lat && C.lng);
   // Same place typed with different casing ("DeKalb" / "DEKALB" / "Dekalb") → keep the most common spelling
   const spelling = (key) => {
     const tally = new Map();
@@ -464,15 +474,20 @@ function parseWorkbook(buf, name) {
     if (!zip) issues.noZip++;
     const v = {}; for (const h of vendorCols) v[vendorName(h)] = String(r[h]).trim();
     const email = C.email ? String(r[C.email]).trim() : '';
+    const pin = hasCoords ? toPin(r[C.lat], r[C.lng]) : null;
+    if (hasCoords && !pin) issues.noPin++;
     if (C.email && !EMAIL_RE.test(email)) issues.noEmail++;
     return {
       id: String(C.id ? r[C.id] : '').trim(), store: String(r[C.store]).trim(), street: C.street ? String(r[C.street]).trim() : '',
       city: cityName(r[C.city]), state: String(r[C.state]).trim().toUpperCase(), zip,
       county, v, email: EMAIL_RE.test(email) ? email : '',
-      first: C.first ? String(r[C.first]).trim() : '', last: C.last ? String(r[C.last]).trim() : ''
+      first: C.first ? String(r[C.first]).trim() : '', last: C.last ? String(r[C.last]).trim() : '',
+      lat: pin ? pin[0] : null, lng: pin ? pin[1] : null
     };
   }).filter(s => s.state);
-  return { stores, vendors: [...new Set(vendorCols.map(vendorName))], issues, fileName: name, hasEmail: !!C.email };
+  const anyPin = hasCoords && stores.some(hasPin);   // empty Latitude/Longitude columns (e.g. the blank template) don't count
+  if (!anyPin) issues.noPin = 0;
+  return { stores, vendors: [...new Set(vendorCols.map(vendorName))], issues, fileName: name, hasEmail: !!C.email, hasCoords: anyPin };
 }
 
 /* Derived data — recomputed from state on every render */
@@ -590,6 +605,7 @@ function viewUpload(v) {
   const notes = [];
   if (st === 'ok') {
     if (S.issues.noCounty) notes.push(`<div class="note note-warning">${icon('alert')}<div class="tx">${plural(S.issues.noCounty, 'store has', 'stores have')} no county. They'll still be included by ZIP code.</div></div>`);
+    if (S.hasCoords) { const have = S.stores.length - S.issues.noPin; notes.push(`<div class="note note-info">${icon('pin')}<div class="tx"><b>${fmt(have)} of ${plural(S.stores.length, 'store')} have map pins.</b> Radius files will use exact pins.${S.issues.noPin ? ` ${plural(S.issues.noPin, 'store has', 'stores have')} no pin yet; they're listed on the script's "Not geocoded" sheet.` : ''}</div></div>`); }
     if (S.issues.noZip) notes.push(`<div class="note note-warning">${icon('alert')}<div class="tx">${plural(S.issues.noZip, 'store has', 'stores have')} no valid ZIP code and will be left out of ZIP exports.</div></div>`);
   }
   const tpl = st === 'ok' ? '' : `<div class="tpl${fx.error ? ' pulse' : ''}">${icon('sheet')}<div class="tx">No CRM report? Download the HRA template. All 46 vendors are already columns with Yes / No dropdowns, so you only add your stores.</div><a class="btn btn-secondary" href="${TEMPLATE_URL}" download data-act="template">${icon('download')}Download template (.xlsx)</a></div>`;
@@ -714,11 +730,49 @@ function viewReview(v) {
         ${[...S.restored].map(z => `<tr><td class="t-data">${z}</td><td class="faint">Included by you</td><td class="r">0 carry</td><td style="text-align:right"><button class="btn btn-ghost" style="height:32px" data-unrestore="${z}">Skip again</button></td></tr>`).join('')}
       </tbody></table></div>` : ''}
     </div>
+    ${pinsSection(d)}
     <div class="disclosure" data-open="${S.breakdownOpen}"><button data-act="toggleBreakdown" aria-expanded="${S.breakdownOpen}">${icon('chevR', 'chev')}<span class="tx"><span class="t-label-md" style="display:block">See breakdown by county</span><span class="t-body-sm muted">${topLine ? `Top: ${esc(topLine)}` : 'No county data'}</span></span><span class="act">${S.breakdownOpen ? 'Hide' : 'Show'}</span></button>
       <div class="content"><div class="list-scroll"><table class="data"><thead><tr><th>County</th><th class="r">Carrying</th><th class="r">All stores</th><th class="r">Share</th></tr></thead><tbody>
         ${top.map(([k, n]) => { const [c, st] = k.split('|'); const all = d.areaByCounty.get(k) || n; return `<tr><td>${esc(c)}${S.states.size > 1 ? `, ${st}` : ''}</td><td class="r">${fmt(n)}</td><td class="r faint">${fmt(all)}</td><td class="r">${Math.round(n / all * 100)}%</td></tr>`; }).join('')}
       </tbody></table></div></div></div>`;
   bar(`${backBtn()}<span class="summary">Everything look right?</span>${btn('accent', 'Continue to export', d.zips.length ? 'data-act="next"' : 'disabled', 'download')}`);
+  if (S.hasCoords) drawMap(d.target.filter(hasPin));
+}
+function pinsSection(d) {
+  if (!S.hasCoords) return '';
+  const pinned = d.target.filter(hasPin), missing = d.target.filter(s => !hasPin(s));
+  return `<div class="mapbox"><div class="map" id="map" role="img" aria-label="Map of ${pinned.length} target store pins"><div class="map-msg">Loading map…</div></div><div class="map-foot"><span>${plural(pinned.length, 'store pin')} · each gets a ${S.radius}-mile radius in the radius file</span><span>Drag to pan · use + / − to zoom</span></div></div>
+    ${missing.length ? `<div class="note note-warning">${icon('alert')}<div class="tx"><b>${plural(missing.length, 'target store has', 'target stores have')} no pin.</b> They're still in the ZIP and city lists, but will be left out of the radius file.</div></div>
+    <div class="disclosure" data-open="${S.pinsOpen}"><button data-act="togglePins" aria-expanded="${S.pinsOpen}">${icon('chevR', 'chev')}<span class="tx"><span class="t-label-md" style="display:block">See stores without pins</span><span class="t-body-sm muted">Fix the address in the CRM or add Latitude/Longitude, then run the script again</span></span><span class="act">${S.pinsOpen ? 'Hide' : 'Show'}</span></button>
+      <div class="content"><div class="list-scroll"><table class="data"><thead><tr><th>Store</th><th>Address</th><th>Member ID</th></tr></thead><tbody>${missing.map(s => `<tr><td>${esc(s.store)}</td><td>${esc([s.street, s.city, s.state, s.zip].filter(Boolean).join(', '))}</td><td class="t-data">${esc(s.id)}</td></tr>`).join('')}</tbody></table></div></div></div>` : ''}`;
+}
+/* Leaflet is loaded only when a map is needed. Pins are drawn in the browser; only map tiles come from OpenStreetMap. */
+let leafletP = null, mapInst = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletP) return leafletP;
+  leafletP = new Promise((res, rej) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    js.onload = () => res(window.L); js.onerror = () => { leafletP = null; rej(new Error('Leaflet failed to load')); }; document.head.appendChild(js);
+  });
+  return leafletP;
+}
+function drawMap(pins) {
+  const el = $('map'); if (!el) return;
+  if (!pins.length) { el.innerHTML = '<div class="map-msg">None of the target stores have pins.</div>'; return; }
+  loadLeaflet().then(L => {
+    if (!el.isConnected) return;
+    if (mapInst) { mapInst.remove(); mapInst = null; }
+    el.innerHTML = '';
+    mapInst = L.map(el, { preferCanvas: true, scrollWheelZoom: false, attributionControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mapInst);
+    const style = getComputedStyle(document.documentElement);
+    const color = style.getPropertyValue('--color-bg-brand').trim() || '#002e70';
+    const layer = L.featureGroup(pins.map(s => L.circleMarker([s.lat, s.lng], { radius: 4, weight: 1, color: '#fff', fillColor: color, fillOpacity: .85 }).bindTooltip(`${s.store} · ${s.city}`))).addTo(mapInst);
+    mapInst.fitBounds(layer.getBounds().pad(0.08));
+    el.dataset.pins = String(pins.length);
+  }).catch(() => { if (el.isConnected) el.innerHTML = '<div class="map-msg">The map couldn\'t load (offline?). Pins and exports still work.</div>'; });
 }
 
 /* ---------- Step 5: Export ---------- */
@@ -743,21 +797,21 @@ function viewExport(v) {
   if (isEmail()) return viewExportEmail(v);
   const d = compute(); const vl = esc(vendorLabel());
   if (!S.campaign) S.campaign = `${vendorLabel()} – ${stateLabel()}`;
-  const withAddr = d.target.filter(s => s.street).length;
+  const pinned = d.target.filter(hasPin).length, noPin = d.target.length - pinned;
   const caps = {
     zip: `${plural(d.zips.length, 'ZIP')}, one per line${d.skipped.length ? `, plus the ${plural(d.skipped.length, 'skipped ZIP')} as excluded locations` : ''}`,
     geo: `${plural(d.cities.size, 'city', 'cities')} and ${plural(d.counties.size, 'county', 'counties')}, named the way Google Ads expects`,
-    radius: `A pin at each of the ${fmt(withAddr)} store addresses with a ${S.radius}-mile radius (Google Ads Editor file)`,
+    radius: S.hasCoords ? `${plural(pinned, 'exact store pin')} with a ${S.radius}-mile radius, in Google Ads Editor's (${S.radius}mi:lat:lng) format${noPin ? `. ${plural(noPin, 'store')} without pins left out` : ''}` : 'Needs Latitude and Longitude columns. Run scripts/geocode_stores.py on the Excel, then upload the copy it makes',
     report: 'Counts by county and ZIP plus the store list, for budgeting'
   };
   const how = {
     zip: 'In Google Ads: Campaign › Settings › Locations › Advanced search › Add locations in bulk. Choose United States, then paste. Add the excluded file under "Excluded locations".',
     geo: 'In Google Ads: Campaign › Settings › Locations › Advanced search › Add locations in bulk, then paste the list.',
-    radius: 'In Google Ads Editor: Account › Import › From file, then pick this CSV. Check the radius targets before posting.',
+    radius: `In Google Ads Editor: Account › Import › From file, pick this CSV (Campaign, Location). Each Location is an exact pin like (${S.radius}mi:33.7490:-84.3880). Check the targets before posting.`,
     report: 'Open in Excel to plan budgets per county or ZIP. It isn\'t uploaded to Google Ads.'
   };
   v.innerHTML = question('How do you want to add this to Google Ads?', 'Pick a format and download it. You can come back and export another one any time.') + `
-    <div class="stack" role="radiogroup" aria-label="Export format">${Object.entries(FORMATS).map(([k, f]) => tile({ type: 'radio', checked: S.format === k, title: f.title, cap: caps[k], tag: k === 'zip' ? 'Recommended' : '', attrs: `data-format="${k}"`, key: `format:${k}` })).join('')}</div>
+    <div class="stack" role="radiogroup" aria-label="Export format">${Object.entries(FORMATS).map(([k, f]) => tile({ type: 'radio', checked: S.format === k, title: f.title, cap: caps[k], tag: k === 'zip' ? 'Recommended' : k === 'radius' && S.hasCoords ? 'Exact pins' : '', disabled: k === 'radius' && (!S.hasCoords || !pinned), attrs: `data-format="${k}"`, key: `format:${k}` })).join('')}</div>
     ${S.format === 'radius' ? `<div class="panel stack"><div class="row" style="flex-wrap:wrap"><label class="inline-field"><span class="t-label-md">Radius</span><input id="radius" type="number" min="1" max="50" value="${S.radius}"><span class="muted">miles</span></label><label class="inline-field" style="flex:1;min-width:260px"><span class="t-label-md">Campaign</span><input id="campaign" class="wide-input" value="${esc(S.campaign)}"></label></div><div class="t-body-sm faint">The campaign name must match the campaign in Google Ads Editor exactly.</div></div>` : ''}
     <div class="row">${btn('accent btn-block', FORMATS[S.format].btn, 'data-act="download"', 'download')}${S.format === 'zip' || S.format === 'geo' ? btn('secondary', 'Copy to clipboard', 'data-act="copy"', 'copy') : ''}</div>
     <div class="note note-info">${icon('info')}<div class="tx">${how[S.format]}</div></div>`;
@@ -793,18 +847,19 @@ function doDownload() {
     const lines = geoLines(d); downloadText(`${b}_cities_counties.csv`, lines.join('\r\n'));
     toast(`${plural(lines.length, 'location')} downloaded`, 'Paste them into Locations › Add locations in bulk.');
   } else if (S.format === 'radius') {
-    const rows = [['Campaign', 'Address', 'Radius', 'Unit']];
-    for (const s of d.target) if (s.street) rows.push([S.campaign, `${s.street}, ${s.city}, ${s.state} ${s.zip}, United States`, S.radius, 'mi']);
+    const rows = [['Campaign', 'Location']];
+    for (const s of d.target) if (hasPin(s)) rows.push([S.campaign, `(${S.radius}mi:${s.lat.toFixed(6)}:${s.lng.toFixed(6)})`]);
+    const left = d.target.length - (rows.length - 1);
     downloadText(`${b}_radius_${S.radius}mi.csv`, csv(rows));
-    toast(`${plural(rows.length - 1, 'store pin')} downloaded`, `Each has a ${S.radius}-mile radius. Import it in Google Ads Editor.`);
+    toast(`${plural(rows.length - 1, 'store pin')} downloaded`, `Each has a ${S.radius}-mile radius.${left ? ` ${plural(left, 'store')} without pins left out.` : ''} Import it in Google Ads Editor.`);
   } else {
     const wb = XLSX.utils.book_new();
-    const summary = [['HRA Geo Targeting — planning report'], [], ['Vendor', vendorLabel()], ['Match', S.vendorSel.length > 1 ? (S.match === 'all' ? 'All selected vendors' : 'Any selected vendor') : '—'], ['Counts as carrying', [...S.statuses].join(', ')], ['Area', S.narrow === 'counties' ? `${S.counties.size} counties in ${stateLabel()}` : stateLabel()], [], ['Target stores', d.target.length], ['ZIP codes to target', d.zips.length], ['ZIPs skipped (no carrying store)', d.skipped.length], ['Cities', d.cities.size], ['Counties', d.counties.size], [], ['Source file', S.fileName], ['Created', new Date().toLocaleString()]];
+    const summary = [['HRA Campaign Toolkit — planning report'], [], ['Vendor', vendorLabel()], ['Match', S.vendorSel.length > 1 ? (S.match === 'all' ? 'All selected vendors' : 'Any selected vendor') : '—'], ['Counts as carrying', [...S.statuses].join(', ')], ['Area', S.narrow === 'counties' ? `${S.counties.size} counties in ${stateLabel()}` : stateLabel()], [], ['Target stores', d.target.length], ['ZIP codes to target', d.zips.length], ['ZIPs skipped (no carrying store)', d.skipped.length], ['Cities', d.cities.size], ['Counties', d.counties.size], [], ['Source file', S.fileName], ['Created', new Date().toLocaleString()]];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), 'Summary');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['County', 'State', 'Carrying stores', 'All stores', 'Share'], ...[...d.counties.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [c, s] = k.split('|'); const all = d.areaByCounty.get(k) || n; return [c, s, n, all, Math.round(n / all * 100) / 100]; })]), 'By county');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ZIP', 'Carrying stores'], ...d.zips.map(z => [z, d.targetZips.get(z) || 0])]), 'By ZIP');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ZIP', 'City', 'County', 'State', 'Stores (none carry)'], ...d.skipped.map(z => [z.zip, z.city, z.county, z.state, z.n])]), 'Skipped ZIPs');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['HRA Member ID', 'Store', 'Street', 'City', 'County', 'State', 'ZIP', ...S.vendorSel], ...d.target.map(s => [s.id, s.store, s.street, s.city, s.county, s.state, s.zip, ...S.vendorSel.map(v => s.v[v])])]), 'Stores');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['HRA Member ID', 'Store', 'Street', 'City', 'County', 'State', 'ZIP', ...(S.hasCoords ? ['Latitude', 'Longitude'] : []), ...S.vendorSel], ...d.target.map(s => [s.id, s.store, s.street, s.city, s.county, s.state, s.zip, ...(S.hasCoords ? [s.lat ?? '', s.lng ?? ''] : []), ...S.vendorSel.map(v => s.v[v])])]), 'Stores');
     XLSX.writeFile(wb, `${b}_planning_report.xlsx`);
     toast('Planning report downloaded', '5 sheets: summary, counties, ZIPs, skipped ZIPs and stores.');
   }
@@ -862,7 +917,7 @@ async function loadFile(file) {
 function loadBuffer(buf, name) {
   try {
     const r = parseWorkbook(buf, name);
-    Object.assign(S, { stores: r.stores, vendors: r.vendors, issues: r.issues, fileName: r.fileName, hasEmail: r.hasEmail, loadState: 'ok', loadError: '', task: '', vendorSel: [], multi: false, states: new Set(), counties: new Set(), restored: new Set(), narrow: 'all', maxStep: 1, done: null, fx: { loaded: true } });
+    Object.assign(S, { stores: r.stores, vendors: r.vendors, issues: r.issues, fileName: r.fileName, hasEmail: r.hasEmail, hasCoords: r.hasCoords, pinsOpen: false, format: 'zip', loadState: 'ok', loadError: '', task: '', vendorSel: [], multi: false, states: new Set(), counties: new Set(), restored: new Set(), narrow: 'all', maxStep: 1, done: null, fx: { loaded: true } });
   } catch (e) { S.loadState = 'err'; S.loadError = e.message || 'The file could not be read.'; S.stores = []; S.fx = { error: true }; }
   render();
 }
@@ -910,6 +965,7 @@ document.addEventListener('click', e => {
     case 'toggleSkip': S.skipOpen = !S.skipOpen; return render();
     case 'toggleBreakdown': S.breakdownOpen = !S.breakdownOpen; return render();
     case 'download': return doDownload();
+    case 'togglePins': S.pinsOpen = !S.pinsOpen; return render();
     case 'downloadEmail': return doDownloadEmail();
     case 'copy': return doCopy();
     case 'restart': Object.assign(S, { task: '', vendorSel: [], multi: false, match: 'any', states: new Set(), narrow: 'all', counties: new Set(), restored: new Set(), format: 'zip', campaign: '', done: null, maxStep: 2 }); return go(2);
