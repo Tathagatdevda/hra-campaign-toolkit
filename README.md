@@ -27,6 +27,7 @@ The radius export and the map on the ads Review screen use each store's latitude
 - Stores the Census can't match are listed on Review and left out of the radius file. They stay in the ZIP and city lists.
 - If the Excel already has `Latitude` / `Longitude` columns, those pins are used as they are.
 - Radius files use Google Ads Editor's format: `Campaign, Location` with `(5mi:33.749000:-84.388000)`. The planning report's Stores sheet includes Latitude and Longitude.
+- **Store pins list (.csv)** on the radius option: store name, Member ID, address, Latitude, Longitude and whether a pin was found. It's for your own reference, not for Google Ads.
 
 Optional, for bulk or offline use: `scripts/geocode_stores.py` does the same lookup with the Census **batch** service and saves a copy of the Excel with the columns filled in (`pip install openpyxl requests`, then `python scripts/geocode_stores.py "Store_Classification_Report.xlsx"`).
 

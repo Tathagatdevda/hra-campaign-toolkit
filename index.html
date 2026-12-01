@@ -876,7 +876,7 @@ function viewExport(v) {
   v.innerHTML = question('How do you want to add this to Google Ads?', 'Pick a format and download it. You can come back and export another one any time.') + `
     <div class="stack" role="radiogroup" aria-label="Export format">${Object.entries(FORMATS).map(([k, f]) => tile({ type: 'radio', checked: S.format === k, title: f.title, cap: caps[k], tag: k === 'zip' ? 'Recommended' : k === 'radius' && pinned && !S.geo.running ? 'Exact pins' : '', disabled: k === 'radius' && (S.geo.running || !pinned), attrs: `data-format="${k}"`, key: `format:${k}` })).join('')}</div>
     ${S.format === 'radius' ? `<div class="panel stack"><div class="row" style="flex-wrap:wrap"><label class="inline-field"><span class="t-label-md">Radius</span><input id="radius" type="number" min="1" max="50" value="${S.radius}"><span class="muted">miles</span></label><label class="inline-field" style="flex:1;min-width:260px"><span class="t-label-md">Campaign</span><input id="campaign" class="wide-input" value="${esc(S.campaign)}"></label></div><div class="t-body-sm faint">The campaign name must match the campaign in Google Ads Editor exactly.</div></div>` : ''}
-    <div class="row">${btn('accent btn-block', FORMATS[S.format].btn, 'data-act="download"', 'download')}${S.format === 'zip' || S.format === 'geo' ? btn('secondary', 'Copy to clipboard', 'data-act="copy"', 'copy') : ''}</div>
+    <div class="row">${btn('accent btn-block', FORMATS[S.format].btn, 'data-act="download"', 'download')}${S.format === 'zip' || S.format === 'geo' ? btn('secondary', 'Copy to clipboard', 'data-act="copy"', 'copy') : ''}${S.format === 'radius' && pinned && !S.geo.running ? btn('secondary', 'Store pins list (.csv)', 'data-act="downloadPins" title="For your own reference: store names with their latitude and longitude. Not for Google Ads."', 'pin') : ''}</div>
     <div class="note note-info">${icon('info')}<div class="tx">${how[S.format]}</div></div>`;
   const r = $('radius'); if (r) r.addEventListener('change', e => { S.radius = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 5)); render(); });
   const c = $('campaign'); if (c) c.addEventListener('input', e => { S.campaign = e.target.value; });
@@ -899,6 +899,15 @@ function geoLines(d) {
   const st = s => STATE_NAMES[s] || s;
   return [...[...d.cities.keys()].sort().map(k => { const [c, s] = k.split('|'); return `${c}, ${st(s)}, United States`; }),
           ...[...d.counties.keys()].sort().map(k => { const [c, s] = k.split('|'); return `${c} County, ${st(s)}, United States`; })];
+}
+/* Store pins list: for the user's own reference (not a Google Ads file) */
+function doDownloadPins() {
+  const d = compute();
+  const rows = [['Store', 'HRA Member ID', 'Street', 'City', 'State', 'ZIP', 'County', 'Latitude', 'Longitude', 'Pin']];
+  for (const s of [...d.target].sort((a, b) => a.store.localeCompare(b.store))) rows.push([s.store, s.id, s.street, s.city, s.state, s.zip, s.county, hasPin(s) ? s.lat.toFixed(6) : '', hasPin(s) ? s.lng.toFixed(6) : '', hasPin(s) ? (s.pinSrc === 'file' ? 'From file' : 'Found') : (canGeocode(s) ? 'No match' : 'No address')]);
+  const pinned = d.target.filter(hasPin).length;
+  downloadText(`${slug(vendorLabel())}_${slug(stateLabel())}_store_pins.csv`, csv(rows));
+  toast(`${plural(d.target.length, 'store')} downloaded`, `${fmt(pinned)} with latitude and longitude. This list is for reference, not for Google Ads.`);
 }
 function doDownload() {
   const d = compute(); const b = baseName();
@@ -1035,6 +1044,7 @@ document.addEventListener('click', e => {
     case 'retryPins': S.geo.failed = 0; return render();
     case 'downloadEmail': return doDownloadEmail();
     case 'copy': return doCopy();
+    case 'downloadPins': return doDownloadPins();
     case 'restart': Object.assign(S, { task: '', vendorSel: [], multi: false, match: 'any', states: new Set(), narrow: 'all', counties: new Set(), restored: new Set(), format: 'zip', campaign: '', done: null, maxStep: 2 }); return go(2);
   }
 });
